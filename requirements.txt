@@ -1,0 +1,13 @@
+fastapi
+uvicorn[standard]
+python-multipart
+PyMuPDF
+python-docx
+langchain
+langchain-ollama
+pydantic
+striprtf
+odfpy
+beautifulsoup4
+lxml
+pywin32
