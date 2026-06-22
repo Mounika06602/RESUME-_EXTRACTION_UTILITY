@@ -11,3 +11,4 @@ odfpy
 beautifulsoup4
 lxml
 pywin32
+langchain-google-genai

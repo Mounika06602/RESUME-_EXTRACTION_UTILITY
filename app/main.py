@@ -37,7 +37,7 @@ def health_check():
     ollama_status = "unreachable"
     try:
         # Ping the default Ollama local port
-        response = urllib.request.urlopen("http://localhost:11434/", timeout=2)
+        response = urllib.request.urlopen("http://127.0.0.1:11434/", timeout=2)
         if response.getcode() == 200:
             ollama_status = "running"
     except urllib.error.URLError:

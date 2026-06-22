@@ -5,18 +5,19 @@ from app.models import ResumeData
 import json
 import re
 
-# Setup the LangChain Ollama wrapper
-# format="json" ensures the model responds with JSON natively
-llm = ChatOllama(model="qwen2.5:3b", format="json", temperature=0.0)
-
-# Set up the Pydantic output parser
 parser = PydanticOutputParser(pydantic_object=ResumeData)
+llm = ChatOllama(base_url="http://127.0.0.1:11434", model="gemma3:4b", temperature=0.0)
 
-# Create the prompt template that includes the formatting instructions from the parser
 prompt_template = PromptTemplate(
-    template="""You are an expert Resume Information Extractor.
-Extract the relevant information from the provided resume text and map it to the required schema.
-If any information is missing from the resume, use `null` for strings or an empty array `[]` for lists.
+    template="""You are an expert Resume Information Extractor. Your task is to extract ALL relevant information from the provided resume text and map it accurately to the JSON structure.
+
+CRITICAL INSTRUCTIONS:
+1. SEARCH CAREFULLY for Education, Certifications, Projects, and Employment History. DO NOT leave them empty if the text contains any information about them.
+2. For arrays (employment_history, education_details, skills, projects, certifications, languages), extract EVERY item found in the text. If there are multiple items, list them all in the array.
+3. `full_name`, `mobile_number`, `location_address`, and `skills` are very important. Look at the top of the resume for contact info.
+4. Extract skills into technical_skills, soft_skills, and tools_and_technologies.
+5. Pay special attention to 'education_details' (degrees, colleges, years) and 'certifications' (courses, certs). These are often missed but are extremely important.
+6. If a field is truly completely missing from the text, you may use null or an empty array.
 
 {format_instructions}
 
@@ -29,7 +30,7 @@ Resume Text to Extract:
     partial_variables={"format_instructions": parser.get_format_instructions()},
 )
 
-# Create the extraction chain
+# Create the extraction chain with the parser
 extraction_chain = prompt_template | llm | parser
 
 def extract_resume_info(text: str) -> dict:
@@ -38,9 +39,13 @@ def extract_resume_info(text: str) -> dict:
     matching the ResumeData Pydantic schema.
     """
     try:
-        # The chain handles prompt formatting, inference, and Pydantic parsing
+        # The chain handles inference and robust Pydantic parsing
         result: ResumeData = extraction_chain.invoke({"text": text})
         
+        # In case the model returns None when it fails completely
+        if not result:
+            result = ResumeData()
+            
         # Fallback regex for email if LLM failed to extract it
         if not result.email_address:
             email_pattern = r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}'

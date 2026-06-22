@@ -6,7 +6,7 @@ class EmploymentHistory(BaseModel):
     job_title: Optional[str] = Field(None, description="Job Title")
     start_date: Optional[str] = Field(None, description="Start Date")
     end_date: Optional[str] = Field(None, description="End Date")
-    responsibilities: Optional[List[str]] = Field(default_factory=list, description="List of responsibilities or achievements")
+    responsibilities: List[str] = Field(default_factory=list, description="List of responsibilities or achievements")
 
 class EducationDetails(BaseModel):
     degree: Optional[str] = Field(None, description="Degree or Qualification")
@@ -14,13 +14,9 @@ class EducationDetails(BaseModel):
     graduation_year: Optional[str] = Field(None, description="Graduation Year")
 
 class Skills(BaseModel):
-    technical_skills: Optional[List[str]] = Field(default_factory=list, description="Technical Skills")
-    soft_skills: Optional[List[str]] = Field(default_factory=list, description="Soft Skills")
-    tools_and_technologies: Optional[List[str]] = Field(default_factory=list, description="Tools and Technologies")
-
-class Project(BaseModel):
-    name: Optional[str] = Field(None, description="Project Name")
-    description: Optional[str] = Field(None, description="Project Description")
+    technical_skills: List[str] = Field(default_factory=list, description="Technical Skills")
+    soft_skills: List[str] = Field(default_factory=list, description="Soft Skills")
+    tools_and_technologies: List[str] = Field(default_factory=list, description="Tools and Technologies")
 
 class ResumeData(BaseModel):
     full_name: Optional[str] = Field(None, description="Full Name")
@@ -28,9 +24,9 @@ class ResumeData(BaseModel):
     mobile_number: Optional[str] = Field(None, description="Mobile Number")
     location_address: Optional[str] = Field(None, description="Location / Address")
     professional_summary: Optional[str] = Field(None, description="Professional Summary, Profile Summary, or Objective (if available)")
-    employment_history: Optional[List[EmploymentHistory]] = Field(default_factory=list, description="Employment History")
-    education_details: Optional[List[EducationDetails]] = Field(default_factory=list, description="Education Details")
-    skills: Optional[Skills] = Field(default_factory=Skills, description="Skills")
-    certifications: Optional[List[str]] = Field(default_factory=list, description="List of certifications (if available)")
-    projects: Optional[List[Project]] = Field(default_factory=list, description="List of projects (if available)")
-    languages_known: Optional[List[str]] = Field(default_factory=list, description="Languages Known (if available)")
+    employment_history: List[EmploymentHistory] = Field(default_factory=list, description="Employment History")
+    education_details: List[EducationDetails] = Field(default_factory=list, description="Education Details")
+    skills: Skills = Field(default_factory=Skills, description="Skills")
+    certifications: List[str] = Field(default_factory=list, description="List of certifications (if available)")
+    projects: List[str] = Field(default_factory=list, description="List of project names")
+    languages_known: List[str] = Field(default_factory=list, description="Languages Known (if available)")
