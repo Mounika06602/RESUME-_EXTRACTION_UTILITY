@@ -1,91 +1,116 @@
 from fastapi import APIRouter, UploadFile, File, HTTPException
 from typing import List
 import asyncio
-from app.utils.extractors import (
-    extract_text_from_pdf,
-    extract_text_from_docx,
-    extract_text_from_odt,
-    extract_text_from_doc,
-)
-from app.services.langchain_service import extract_resume_info_async
+import logging
+import os
+from dotenv import load_dotenv
+from fastapi import status
+from app.core.validator import FileValidator
+from app.core.cleaner import TextCleaner
+from app.utils.extractors import TextExtractor
+from app.services.langchain_service import qwen_service
+from app.core.logger import log
+from fastapi.responses import JSONResponse
+ 
+load_dotenv()
+#configure logging
+logger = logging.getLogger(__name__)
+logger.setLevel(logging.INFO)
 
+
+# Initialize the API router for resume extraction endpoints
 router = APIRouter()
 
+# Define the maximum number of files allowed in a single batch request
+MAX_BATCH_SIZE = 20
 
+
+# Helper function to process a single resume file
 async def process_single_resume(file: UploadFile) -> dict:
-    """Helper function to process a single resume file asynchronously."""
-    filename = file.filename.lower() if file.filename else "unknown"
-    allowed_extensions = {
-        ".pdf",
-        ".docx",
-        ".doc",
-        ".odt",
-    }
-
-    if not any(filename.endswith(ext) for ext in allowed_extensions):
-        return {
-            "filename": filename,
-            "status": "error",
-            "message": f"Unsupported file type. Allowed types: {', '.join(allowed_extensions)}",
-        }
+    original_filename = file.filename or "unknown"
+    filename_lower = original_filename.lower()
 
     try:
-        file_bytes = await file.read()
-        text = ""
+        log.info(f"Processing started for file: {original_filename}")
+        
+        # Validate the uploaded file (checks extension, size, etc.)
+        file_bytes = await FileValidator.validate(file)
 
-        # Extract text based on file type
-        if filename.endswith(".pdf"):
-            text = extract_text_from_pdf(file_bytes)
-        elif filename.endswith(".docx"):
-            text = extract_text_from_docx(file_bytes)
-        elif filename.endswith(".doc"):
-            text = extract_text_from_doc(file_bytes)
-        elif filename.endswith(".odt"):
-            text = extract_text_from_odt(file_bytes)
-
-        if not text:
+        # Extract raw text based on the file extension
+        if filename_lower.endswith(".pdf"):
+            raw_text = TextExtractor.extract_from_pdf(file_bytes)
+        elif filename_lower.endswith(".docx"):
+            raw_text = TextExtractor.extract_from_docx(file_bytes)
+        elif filename_lower.endswith(".doc"):
+            raw_text = TextExtractor.extract_from_doc(file_bytes)
+        else:
             return {
-                "filename": filename,
+                "filename": original_filename,
                 "status": "error",
-                "message": "Could not extract text. File might be empty.",
+                "message": "Unsupported file type. Use pdf, docx, or doc.",
             }
 
-        # Process text with Ollama asynchronously
-        extracted_info = await extract_resume_info_async(text)
+        # Check if text extraction was successful
+        if not raw_text.strip():
+            return {
+                "filename": original_filename,
+                "status": "error",
+                "message": "Could not extract text. File might be empty or scanned.",
+            }
 
-        return {"filename": filename, "status": "success", "data": extracted_info}
+        # Clean the extracted text to remove weird characters and extra spaces
+        cleaned_text = TextCleaner.clean(raw_text)
 
+        # Use the Langchain service to extract structured information from the cleaned text
+        extracted_info = await qwen_service.extract(cleaned_text)
+
+        log.info(f"Processing complete for file: {original_filename}")
+        return {"filename": original_filename, "status": "success", "data": extracted_info}
+
+    except HTTPException as he:
+        return {"filename": original_filename, "status": "error", "message": he.detail}
     except Exception as e:
-        return {"filename": filename, "status": "error", "message": str(e)}
+        log.error(f"Failed to process {original_filename}: {e}", exc_info=True)
+        return {"filename": original_filename, "status": "error", "message": "Internal error during processing."}
 
 
+# Define a POST endpoint for extracting information from a single resume
 @router.post("/extract")
 async def parse_resume(file: UploadFile = File(...)):
-    """
-    Endpoint to upload a single resume and return structured JSON information.
-    """
-    if not file.filename:
-        raise HTTPException(status_code=400, detail="No file provided")
+    try:
+        if not file.filename:
+            raise HTTPException(status_code=400, detail="No file provided")
 
-    result = await process_single_resume(file)
-    if result["status"] == "error":
-        raise HTTPException(status_code=400, detail=result["message"])
+        result = await process_single_resume(file)
+        if result["status"] == "error":
+            raise HTTPException(status_code=400, detail=result["message"])
 
-    return result["data"]
+        return result["data"]
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        log.error(f"Critical error during single extraction: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Internal server error during processing.")
 
 
+# Define a POST endpoint for batch extraction from multiple resumes
 @router.post("/batch-extract")
 async def batch_extract_resumes(files: List[UploadFile] = File(...)):
-    """
-    Endpoint to handle bulk processing of multiple resumes at once.
-    Processes files concurrently and returns a compiled array of results.
-    """
-    if not files:
-        raise HTTPException(status_code=400, detail="No files provided")
+    try:
+        if not files:
+            raise HTTPException(status_code=400, detail="No files provided")
 
-    # Process all files concurrently
-    tasks = [process_single_resume(file) for file in files]
-    results = await asyncio.gather(*tasks)
+        if len(files) > MAX_BATCH_SIZE:
+            raise HTTPException(status_code=400, detail=f"Max {MAX_BATCH_SIZE} files per request.")
 
-    # Return array of results with tracking data
-    return {"total_processed": len(files), "results": results}
+        # Process all files concurrently using asyncio.gather
+        results = await asyncio.gather(*(process_single_resume(file) for file in files))
+
+        return {"total_processed": len(files), "results": results}
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        log.error(f"Critical error during batch extraction: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Internal server error during batch processing.")

@@ -1,32 +1,51 @@
+import os
+import logging
+import httpx
 from fastapi import APIRouter, HTTPException
-import urllib.request
-import urllib.error
-import json
+from app.core.logger import log
+from fastapi.responses import JSONResponse
+from app.config import config
+from dotenv import load_dotenv
+from fastapi import status
+import re
 
+
+ 
+load_dotenv()
+#configure logging
+logger = logging.getLogger(__name__)
+logger.setLevel(logging.INFO)
+
+
+# Initialize the API router for Ollama-related endpoints
 router = APIRouter()
+ 
 
 
+ 
+ 
 @router.get("/models")
-def get_models():
+async def get_models():
     """
-    List all downloaded models available in the local Ollama instance.
-    Allows a frontend application to populate a dropdown menu so users can choose which LLM to use.
+    List all downloaded models available in the local Ollama instance,
+    so a frontend can show them in a dropdown for the user to pick from.
     """
     try:
-        # Request the local Ollama API for available models
-        req = urllib.request.Request("http://127.0.0.1:11434/api/tags", method="GET")
-        with urllib.request.urlopen(req, timeout=5) as response:
-            if response.getcode() == 200:
-                data = json.loads(response.read().decode("utf-8"))
-                # We return the raw models list from Ollama which includes name, size, digest, etc.
-                return {"models": data.get("models", [])}
-            else:
-                raise HTTPException(
-                    status_code=502, detail="Failed to fetch models from Ollama."
-                )
-    except urllib.error.URLError as e:
-        raise HTTPException(
-            status_code=503, detail=f"Ollama server is unreachable: {str(e)}"
-        )
+        # Make a request to the local Ollama API to fetch available models
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            response = await client.get(f"{config.OLLAMA_BASE_URL}/api/tags")
+ 
+        if response.status_code != 200:
+            log.error(f"Ollama returned non-200 status: {response.status_code}")
+            raise HTTPException(status_code=502, detail="Failed to fetch models from Ollama.")
+ 
+        # Parse the JSON response and return the list of models
+        data = response.json()
+        return {"models": data.get("models", [])}
+ 
+    except httpx.RequestError as e:
+        log.error(f"Failed to connect to Ollama: {e}")
+        raise HTTPException(status_code=503, detail="Ollama server is unreachable.")
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"An error occurred: {str(e)}")
+        log.error(f"Unexpected error fetching Ollama models: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Internal server error.")
